@@ -1,29 +1,14 @@
 import * as THREE from "three";
 import { BITCOIN_PATH } from "~/components/ui/BitcoinMark";
 import { books } from "~/lib/books";
-import { bookcaseSvg, doorPath, farWallSvg, svgUri } from "../textures";
-import {
-  APEX,
-  BAYS,
-  ARCH_H,
-  ARCH_TOP,
-  ARCH_W,
-  BOOK_COVERS,
-  BOOK_H,
-  BOOK_W,
-  CANDLE_HEIGHTS,
-  CANDLE_TOP,
-  CANDLE_W,
-  COVER_WALL,
-  DOOR_TOP,
-  HW,
-  SHELF_H,
-  SPRING,
-  STEP,
-  candleBoxH,
-} from "./layout";
+import { COVER_WALL } from "./layout";
 
-// Everything the hall shows is painted once into canvases, then handed to the GPU as textures.
+// Loads bespoke Nano Banana architectural WebP textures, derives fast grayscale bump maps
+// on offscreen canvases (zero extra network payload), and paints the dynamic inscription
+// and real-covers gallery wall.
+
+const BASE = import.meta.env.BASE_URL;
+const texUrl = (name: string) => `${BASE}textures/hall/${name}`;
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -32,92 +17,65 @@ function canvas(w: number, h: number) {
   return [c, c.getContext("2d")!] as const;
 }
 
-async function svgCanvas(svg: string, scale: number) {
-  const img = new Image();
-  img.src = svgUri(svg);
-  await img.decode();
-  const [c, ctx] = canvas(img.naturalWidth * scale, img.naturalHeight * scale);
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  return [c, ctx] as const;
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 }
 
-function texture(c: HTMLCanvasElement, opts: { repeatY?: number } = {}) {
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+function makeTexture(
+  source: HTMLImageElement | HTMLCanvasElement,
+  opts: { repeatX?: number; repeatY?: number; srgb?: boolean; wrap?: boolean } = {},
+) {
+  const t = new THREE.Texture(source);
+  t.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  if (opts.repeatY) {
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  if (opts.wrap || opts.repeatX || opts.repeatY) {
+    t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(1, opts.repeatY);
+    t.repeat.set(opts.repeatX ?? 1, opts.repeatY ?? 1);
   }
+  t.needsUpdate = true;
   return t;
 }
 
-// ---------- surfaces ----------
-
-async function bookcase(seed: number) {
-  const [c, ctx] = await svgCanvas(bookcaseSvg(seed, STEP, SHELF_H), 1.5);
-  // Shade the top and bottom of the shelves: candlelight falls on the middle.
-  const g = ctx.createLinearGradient(0, 0, 0, c.height);
-  g.addColorStop(0, "rgb(8 6 8 / 0.8)");
-  g.addColorStop(0.22, "rgb(8 6 8 / 0.05)");
-  g.addColorStop(0.7, "rgb(8 6 8 / 0.15)");
-  g.addColorStop(1, "rgb(8 6 8 / 0.7)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, c.width, c.height);
-  return texture(c);
-}
-
-// One bay's worth of floor: stone flags, and the red runner with its gold borders.
-function floorTile() {
-  const s = 2;
-  const [c, ctx] = canvas(HW * 2 * s, STEP * s);
-  const w = c.width;
-  const h = c.height;
-  ctx.fillStyle = "#2a2024";
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#0e0a0c";
-  for (let y = 128 * s; y < h; y += 131 * s) ctx.fillRect(0, y, w, 3 * s);
-  for (let x = 177 * s; x < w; x += 180 * s) ctx.fillRect(x, 0, 3 * s, h);
-  ctx.fillStyle = "#4c1212";
-  ctx.fillRect(w * 0.34, 0, w * 0.32, h);
-  ctx.fillStyle = "#b48a3c";
-  for (const [a, b] of [[0.34, 0.345], [0.355, 0.36], [0.64, 0.645], [0.655, 0.66]]) ctx.fillRect(w * a, 0, w * (b - a), h);
+// Fast luminance-based bump map computed client-side so stone mortar, oak moldings, leather
+// grain, and gold book spine bands catch flickering candlelight with real specular relief.
+function deriveBumpCanvas(img: HTMLImageElement, size = 512, contrast = 1.45) {
+  const [c, ctx] = canvas(size, size);
+  ctx.drawImage(img, 0, 0, size, size);
+  const data = ctx.getImageData(0, 0, size, size);
+  const px = data.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    const v = Math.max(0, Math.min(255, (lum - 128) * contrast + 128));
+    px[i] = px[i + 1] = px[i + 2] = v;
+    px[i + 3] = 255;
+  }
+  ctx.putImageData(data, 0, 0);
   return c;
 }
 
-const archD = (xl: number, xr: number, spring: number, apex: number, floor: number) => {
-  const w = xr - xl;
-  const h = spring - apex;
-  const xm = (xl + xr) / 2;
-  return `M ${xl} ${floor} L ${xl} ${spring} C ${xl} ${spring - h * 0.55} ${xm - w * 0.18} ${apex + h * 0.12} ${xm} ${apex} C ${xm + w * 0.18} ${apex + h * 0.12} ${xr} ${spring - h * 0.55} ${xr} ${spring} L ${xr} ${floor}`;
-};
-
-// A stone rib spanning the hall on two pillars (transparent everywhere else).
-function archSvg() {
-  const d = archD(100, 100 + HW * 2, SPRING - ARCH_TOP, APEX - ARCH_TOP, ARCH_H);
-  const caps = [100, 100 + HW * 2]
-    .map((x) => `<rect x="${x - 58}" y="${SPRING - ARCH_TOP - 10}" width="116" height="22" fill="#2a1d18" stroke="#9a6a36" stroke-opacity=".45" stroke-width="2"/>`)
-    .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ARCH_W} ${ARCH_H}" width="${ARCH_W}" height="${ARCH_H}">
-    <path d="${d}" fill="none" stroke="#0c080a" stroke-width="96"/>
-    <path d="${d}" fill="none" stroke="#1d1418" stroke-width="70"/>
-    <path d="${d}" fill="none" stroke="#9a6a36" stroke-opacity=".5" stroke-width="3"/>${caps}</svg>`;
-}
-
-// Light falling from the rose window: a soft trapezoid, brighter at the top.
-function shaftCanvas() {
-  const [c, ctx] = canvas(512, 512);
-  const g = ctx.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0, "rgb(255 196 107 / 0.22)");
-  g.addColorStop(1, "rgb(255 196 107 / 0.02)");
-  ctx.fillStyle = g;
-  ctx.filter = "blur(10px)";
+// Masks the circular stained-glass rose window cleanly so its pure-black surround becomes
+// transparent around the outer carved stone rim.
+function roseWindowCanvas(img: HTMLImageElement) {
+  const size = 1024;
+  const [c, ctx] = canvas(size, size);
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size * 0.478;
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(512 * 0.43, 0);
-  ctx.lineTo(512 * 0.57, 0);
-  ctx.lineTo(512, 512);
-  ctx.lineTo(0, 512);
-  ctx.fill();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(img, 0, 0, size, size);
+  ctx.restore();
   return c;
 }
 
@@ -130,270 +88,410 @@ function radialCanvas(size: number, stops: [number, string][]) {
   return c;
 }
 
-// ---------- candles ----------
+// Aged cream parchment leaf with faint printed text columns & warm deckled margins
+function parchmentPageCanvas() {
+  const [c, ctx] = canvas(256, 384);
+  const bg = ctx.createLinearGradient(0, 0, 256, 384);
+  bg.addColorStop(0, "#f5ead2");
+  bg.addColorStop(0.55, "#ead9b7");
+  bg.addColorStop(1, "#d5be92");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 384);
 
-// The wax body of a candle (the flame is a separate sprite so it can flicker).
-function candleBodySvg(height: number, drips: number) {
-  const W = CANDLE_W;
-  const top = CANDLE_TOP;
-  const H = candleBoxH(height);
-  const dr = [
-    { x: 8, len: 10 + height * 14 },
-    { x: 18, len: 6 + height * 9 },
-    { x: 13, len: 16 + height * 10 },
-  ].slice(0, drips);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-    <defs>
-      <linearGradient id="wax" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#a8916a"/><stop offset=".35" stop-color="#f7edd6"/><stop offset=".6" stop-color="#efe2c4"/><stop offset="1" stop-color="#8f7a57"/></linearGradient>
-      <linearGradient id="lit" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffd38a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd38a" stop-opacity="0"/></linearGradient>
-    </defs>
-    <path d="M4 ${top + 3} Q ${W / 2} ${top - 1} ${W - 4} ${top + 3} L ${W - 4} ${H - 2} Q ${W / 2} ${H + 1} 4 ${H - 2} Z" fill="url(#wax)"/>
-    <path d="M4 ${top + 3} Q ${W / 2} ${top - 1} ${W - 4} ${top + 3} L ${W - 4} ${top + 22} L 4 ${top + 22} Z" fill="url(#lit)"/>
-    <ellipse cx="${W / 2}" cy="${top + 3}" rx="${W / 2 - 4}" ry="2.6" fill="#fff6e2"/>
-    <ellipse cx="${W / 2}" cy="${top + 3.4}" rx="${W / 2 - 7}" ry="1.4" fill="#f2d9a8"/>
-    ${dr.map((d) => `<path d="M${d.x - 1.6} ${top + 2} L ${d.x - 1.6} ${top + d.len} Q ${d.x} ${top + d.len + 3.2} ${d.x + 1.6} ${top + d.len} L ${d.x + 1.6} ${top + 2} Z" fill="#f9f0dc"/>`).join("")}
-    <path d="M${W / 2} ${top + 2} q 0.8 -3 -0.4 -6" stroke="#2a1a10" stroke-width="1.3" fill="none" stroke-linecap="round"/>
-  </svg>`;
+  // Subtle gutter shadow along the spine edge
+  const gutter = ctx.createLinearGradient(0, 0, 48, 0);
+  gutter.addColorStop(0, "rgb(45 26 12 / 0.36)");
+  gutter.addColorStop(1, "rgb(45 26 12 / 0)");
+  ctx.fillStyle = gutter;
+  ctx.fillRect(0, 0, 48, 384);
+
+  // Faint antique typography lines so open flying books feel genuinely inscribed
+  ctx.fillStyle = "rgb(72 52 32 / 0.24)";
+  for (let y = 44; y < 340; y += 11) {
+    const lineW = y % 77 === 0 ? 120 : 164 + ((y * 37) % 24);
+    ctx.fillRect(36, y, Math.min(lineW, 188), 3);
+  }
+  // Thin ornamental header rule
+  ctx.fillStyle = "rgb(140 96 42 / 0.32)";
+  ctx.fillRect(36, 26, 184, 1.5);
+  return c;
 }
 
-// The flame alone, in a 28x30 box with its base at the bottom.
-function flameSvg() {
-  const W = CANDLE_W;
-  const b = CANDLE_TOP;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${b}" width="${W}" height="${b}">
-    <defs><radialGradient id="f" cx=".5" cy=".72" r=".62"><stop offset="0" stop-color="#fff"/><stop offset=".25" stop-color="#fff3c4"/><stop offset=".55" stop-color="#ffc35a"/><stop offset=".85" stop-color="#ff7a1a" stop-opacity=".85"/><stop offset="1" stop-color="#ff5a00" stop-opacity="0"/></radialGradient></defs>
-    <ellipse cx="${W / 2}" cy="${b - 7}" rx="2.2" ry="2.6" fill="#5a8cff" opacity=".55"/>
-    <path d="M${W / 2} ${b - 28} C ${W / 2 + 3} ${b - 19} ${W / 2 + 6.5} ${b - 13} ${W / 2 + 6.5} ${b - 9} A 6.5 6.5 0 0 1 ${W / 2 - 6.5} ${b - 9} C ${W / 2 - 6.5} ${b - 13} ${W / 2 - 3} ${b - 19} ${W / 2} ${b - 28} Z" fill="url(#f)"/>
-  </svg>`;
-}
-
-// ---------- books ----------
+// ---------- the floating inscription ----------
 
 const bitcoin = new Path2D(BITCOIN_PATH);
+export const INSCRIPTION_ASPECT = 2560 / 760;
 
-// Half a hardcover: leather colour, a double gold rule, a ₿ medallion.
-function coverCanvas(color: string) {
-  const s = 3;
-  const w = BOOK_W / 2;
-  const h = BOOK_H;
-  const [c, ctx] = canvas(w * s, h * s);
-  ctx.scale(s, s);
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, w, h);
-  const g = ctx.createLinearGradient(0, 0, w, 0);
-  g.addColorStop(0, "rgb(0 0 0 / 0.35)");
-  g.addColorStop(0.6, "rgb(0 0 0 / 0)");
-  g.addColorStop(1, "rgb(255 220 160 / 0.08)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = "rgb(217 164 65 / 0.75)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(4.5, 4.5, w - 9, h - 9);
-  ctx.strokeStyle = "rgb(217 164 65 / 0.35)";
-  ctx.strokeRect(8.5, 8.5, w - 17, h - 17);
-  ctx.strokeStyle = "rgb(217 164 65 / 0.85)";
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, 13, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate((14 * Math.PI) / 180);
-  ctx.scale(17 / 24, 17 / 24);
-  ctx.translate(-12, -12);
-  ctx.fillStyle = "rgb(230 180 80 / 0.95)";
-  ctx.fill(bitcoin, "evenodd");
-  ctx.restore();
-  return c;
-}
-
-function pagesCanvas() {
-  const [c, ctx] = canvas(64, 64);
-  for (let y = 0; y < 64; y += 2) {
-    ctx.fillStyle = y % 4 === 0 ? "#efe3c6" : "#d9c9a4";
-    ctx.fillRect(0, y, 64, 2);
-  }
-  return c;
-}
-
-// ---------- the inscription ----------
-
-export const INSCRIPTION_ASPECT = 2560 / 720;
-
-// "Your one-stop library / for every Bitcoin book", in the site's fonts, gold with a glow,
-// over a thin rule with a ₿. Waits for the web fonts so the canvas doesn't fall back to serif.
 async function inscriptionCanvas() {
-  await Promise.all([document.fonts.load('600 90px "Cinzel"'), document.fonts.load('700 200px "Cinzel"')]).catch(() => {});
-  const [c, ctx] = canvas(2560, 720);
+  await Promise.all([
+    document.fonts.load('600 84px "Cinzel"'),
+    document.fonts.load('700 196px "Cinzel"'),
+  ]).catch(() => {});
+
+  const [c, ctx] = canvas(2560, 760);
   const cx = c.width / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
+
   const lines = [
-    { text: "YOUR ONE-STOP LIBRARY", font: '600 84px "Cinzel", Georgia, serif', spacing: "30px", x: cx + 15, y: 170 },
-    { text: "for every Bitcoin book", font: '700 196px "Cinzel", Georgia, serif', spacing: "4px", x: cx, y: 420 },
+    { text: "YOUR ONE-STOP LIBRARY", font: '600 78px "Cinzel", Georgia, serif', spacing: "34px", x: cx + 17, y: 185 },
+    { text: "for every Bitcoin book", font: '700 188px "Cinzel", Georgia, serif', spacing: "4px", x: cx, y: 428 },
   ];
+
   const set = (l: (typeof lines)[number]) => {
     ctx.font = l.font;
     ctx.letterSpacing = l.spacing;
   };
-  // A soft dark halo first, so the gold reads even over the glowing rose window behind it.
-  ctx.shadowColor = "rgb(8 5 4 / 0.95)";
-  ctx.shadowBlur = 70;
-  ctx.fillStyle = "rgb(12 8 6 / 0.7)";
+
+  // Soft dark readability halo over the sunlit stained-glass corridor
+  ctx.shadowColor = "rgb(6 4 6 / 0.96)";
+  ctx.shadowBlur = 76;
+  ctx.fillStyle = "rgb(10 7 6 / 0.78)";
   for (const l of lines) {
     set(l);
     ctx.fillText(l.text, l.x, l.y);
     ctx.fillText(l.text, l.x, l.y);
   }
-  ctx.shadowColor = "rgb(247 147 26 / 0.5)";
-  ctx.shadowBlur = 36;
+
+  // Luminous antique-gold lettering
+  ctx.shadowColor = "rgb(247 147 26 / 0.45)";
+  ctx.shadowBlur = 32;
   set(lines[0]);
-  ctx.fillStyle = "rgb(217 164 65 / 0.95)";
+  ctx.fillStyle = "rgb(228 184 96 / 0.96)";
   ctx.fillText(lines[0].text, lines[0].x, lines[0].y);
+
   set(lines[1]);
-  const g = ctx.createLinearGradient(0, 230, 0, 440);
-  g.addColorStop(0, "#fff4dc");
-  g.addColorStop(0.5, "#efd9a8");
-  g.addColorStop(1, "#c8913f");
+  const g = ctx.createLinearGradient(0, 240, 0, 445);
+  g.addColorStop(0, "#fff8e6");
+  g.addColorStop(0.45, "#f3dfb2");
+  g.addColorStop(1, "#c8903a");
   ctx.fillStyle = g;
   ctx.fillText(lines[1].text, lines[1].x, lines[1].y);
 
-  ctx.shadowBlur = 18;
-  ctx.strokeStyle = "rgb(217 164 65 / 0.8)";
+  // Ornamental architectural filigree rule with central Bitcoin medallion
+  ctx.shadowBlur = 16;
+  const ry = 556;
+  const lineGradL = ctx.createLinearGradient(cx - 600, ry, cx - 74, ry);
+  lineGradL.addColorStop(0, "rgb(217 164 65 / 0)");
+  lineGradL.addColorStop(0.5, "rgb(217 164 65 / 0.65)");
+  lineGradL.addColorStop(1, "rgb(255 214 128 / 0.95)");
+  ctx.strokeStyle = lineGradL;
   ctx.lineWidth = 3;
-  for (const [a, b] of [[cx - 520, cx - 70], [cx + 70, cx + 520]]) {
+  ctx.beginPath();
+  ctx.moveTo(cx - 600, ry);
+  ctx.lineTo(cx - 74, ry);
+  ctx.stroke();
+
+  const lineGradR = ctx.createLinearGradient(cx + 74, ry, cx + 600, ry);
+  lineGradR.addColorStop(0, "rgb(255 214 128 / 0.95)");
+  lineGradR.addColorStop(0.5, "rgb(217 164 65 / 0.65)");
+  lineGradR.addColorStop(1, "rgb(217 164 65 / 0)");
+  ctx.strokeStyle = lineGradR;
+  ctx.beginPath();
+  ctx.moveTo(cx + 74, ry);
+  ctx.lineTo(cx + 600, ry);
+  ctx.stroke();
+
+  // Small filigree diamonds flanking the emblem
+  ctx.fillStyle = "rgb(245 202 112 / 0.9)";
+  for (const dx of [-88, 88]) {
     ctx.beginPath();
-    ctx.moveTo(a, 540);
-    ctx.lineTo(b, 540);
-    ctx.stroke();
+    ctx.moveTo(cx + dx, ry - 8);
+    ctx.lineTo(cx + dx + 8, ry);
+    ctx.lineTo(cx + dx, ry + 8);
+    ctx.lineTo(cx + dx - 8, ry);
+    ctx.closePath();
+    ctx.fill();
   }
+
   ctx.save();
-  ctx.translate(cx, 540);
+  ctx.translate(cx, ry);
   ctx.rotate((14 * Math.PI) / 180);
-  ctx.scale(2.6, 2.6);
+  ctx.scale(2.7, 2.7);
   ctx.translate(-12, -12);
-  ctx.fillStyle = "rgb(230 180 80)";
+  ctx.fillStyle = "rgb(242 192 92)";
   ctx.fill(bitcoin, "evenodd");
   ctx.restore();
   return c;
 }
 
-// ---------- the stacks room ----------
+// ---------- the illuminated inner sanctum cover wall ----------
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement | null>((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
-}
-
-// A wall of shelves with real covers standing face-out, "THE STACKS" carved above.
 async function coverWallCanvas() {
-  const s = 1.2;
+  await document.fonts.load('600 32px "Cinzel"').catch(() => {});
+  const s = 1.25;
   const W = COVER_WALL.w;
   const H = COVER_WALL.h;
   const [c, ctx] = canvas(W * s, H * s);
   ctx.scale(s, s);
-  // dark wood panelling, lit warm in the middle
-  ctx.fillStyle = "#1c120c";
-  ctx.fillRect(0, 0, W, H);
-  const glow = ctx.createRadialGradient(W / 2, H * 0.45, 40, W / 2, H * 0.45, W * 0.6);
-  glow.addColorStop(0, "rgb(247 147 26 / 0.22)");
-  glow.addColorStop(1, "rgb(247 147 26 / 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "rgb(0 0 0 / 0.25)";
-  for (let x = 0; x < W; x += 160) ctx.fillRect(x, 0, 3, H);
 
+  // Deep mahogany library panelling
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#140c09");
+  bg.addColorStop(0.48, "#22140e");
+  bg.addColorStop(1, "#0f0908");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Recessed dark oak wainscoting verticals
+  for (let x = 80; x < W; x += 180) {
+    ctx.fillStyle = "rgb(0 0 0 / 0.34)";
+    ctx.fillRect(x, 0, 4, H);
+    ctx.fillStyle = "rgb(255 205 130 / 0.05)";
+    ctx.fillRect(x + 4, 0, 2, H);
+  }
+
+  // Overhead warm brass gallery-lamp illumination cones
+  for (const lx of [W * 0.25, W * 0.5, W * 0.75]) {
+    const lamp = ctx.createRadialGradient(lx, 40, 20, lx, H * 0.42, W * 0.36);
+    lamp.addColorStop(0, "rgb(255 194 98 / 0.22)");
+    lamp.addColorStop(0.55, "rgb(247 147 26 / 0.09)");
+    lamp.addColorStop(1, "rgb(247 147 26 / 0)");
+    ctx.fillStyle = lamp;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Carved header frieze "THE STACKS" with filigree rules
   ctx.textAlign = "center";
   ctx.font = '600 30px "Cinzel", Georgia, serif';
-  ctx.letterSpacing = "18px";
-  ctx.fillStyle = "rgb(217 164 65 / 0.9)";
+  ctx.letterSpacing = "20px";
+  ctx.fillStyle = "rgb(235 192 108 / 0.94)";
   ctx.shadowColor = "rgb(247 147 26 / 0.5)";
-  ctx.shadowBlur = 16;
-  ctx.fillText("THE STACKS", W / 2 + 9, 96);
+  ctx.shadowBlur = 18;
+  ctx.fillText("THE STACKS", W / 2 + 10, 96);
   ctx.shadowBlur = 0;
+
+  ctx.strokeStyle = "rgb(217 164 65 / 0.38)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.26, 86);
+  ctx.lineTo(W * 0.38, 86);
+  ctx.moveTo(W * 0.62, 86);
+  ctx.lineTo(W * 0.74, 86);
+  ctx.stroke();
 
   const withCovers = books.filter((b) => b.cover);
   const cols = 9;
   const rows = 2;
-  const bw = 150;
-  const bh = 225;
+  const bw = 152;
+  const bh = 228;
   const gap = 46;
-  const rowH = bh + 90;
+  const rowH = bh + 98;
   const x0 = (W - (cols * bw + (cols - 1) * gap)) / 2;
   const imgs = await Promise.all(withCovers.slice(0, cols * rows).map((b) => loadImage(b.cover!)));
+
   for (let r = 0; r < rows; r++) {
-    const shelfY = 180 + r * rowH + bh;
+    const shelfY = 176 + r * rowH + bh;
+
+    // Soft warm backlight glow behind each row of books
+    const rowGlow = ctx.createLinearGradient(0, shelfY - bh - 20, 0, shelfY);
+    rowGlow.addColorStop(0, "rgb(255 186 90 / 0.06)");
+    rowGlow.addColorStop(1, "rgb(0 0 0 / 0.38)");
+    ctx.fillStyle = rowGlow;
+    ctx.fillRect(x0 - 44, shelfY - bh - 16, W - 2 * (x0 - 44), bh + 16);
+
     for (let i = 0; i < cols; i++) {
       const img = imgs[r * cols + i];
       if (!img) continue;
       const x = x0 + i * (bw + gap);
-      ctx.shadowColor = "rgb(0 0 0 / 0.6)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 6;
+
+      // Grounded drop shadow
+      ctx.shadowColor = "rgb(0 0 0 / 0.78)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 10;
       ctx.drawImage(img, x, shelfY - bh, bw, bh);
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      // Subtle bookbinding spine crease + studio rim light
+      const sheen = ctx.createLinearGradient(x, shelfY - bh, x + 20, shelfY - bh);
+      sheen.addColorStop(0, "rgb(0 0 0 / 0.38)");
+      sheen.addColorStop(0.35, "rgb(255 240 200 / 0.14)");
+      sheen.addColorStop(1, "rgb(0 0 0 / 0)");
+      ctx.fillStyle = sheen;
+      ctx.fillRect(x, shelfY - bh, 20, bh);
+
+      ctx.strokeStyle = "rgb(255 230 180 / 0.16)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, shelfY - bh + 0.5, bw - 1, bh - 1);
     }
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.fillStyle = "#3d2616";
-    ctx.fillRect(x0 - 40, shelfY, W - 2 * (x0 - 40), 14);
-    ctx.fillStyle = "#6b4520";
-    ctx.fillRect(x0 - 40, shelfY, W - 2 * (x0 - 40), 2);
+
+    // Sculpted dark oak shelf plank with lit bevel lip + brass trim + cast shadow below
+    const sx = x0 - 48;
+    const sw = W - 2 * sx;
+    const cast = ctx.createLinearGradient(0, shelfY + 18, 0, shelfY + 56);
+    cast.addColorStop(0, "rgb(0 0 0 / 0.72)");
+    cast.addColorStop(1, "rgb(0 0 0 / 0)");
+    ctx.fillStyle = cast;
+    ctx.fillRect(sx, shelfY + 18, sw, 38);
+
+    const plank = ctx.createLinearGradient(0, shelfY, 0, shelfY + 20);
+    plank.addColorStop(0, "#754c29");
+    plank.addColorStop(0.18, "#472b18");
+    plank.addColorStop(0.85, "#26150b");
+    plank.addColorStop(1, "#120a06");
+    ctx.fillStyle = plank;
+    ctx.fillRect(sx, shelfY, sw, 20);
+
+    // Subtle inlaid antique-brass trim line along the shelf face
+    ctx.fillStyle = "rgb(217 164 65 / 0.35)";
+    ctx.fillRect(sx, shelfY + 1, sw, 1.5);
   }
-  // fall off into shadow at the edges
-  const edge = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.62);
+
+  // Deep atmospheric vignette around outer edges
+  const edge = ctx.createRadialGradient(W / 2, H / 2, H * 0.36, W / 2, H / 2, W * 0.6);
   edge.addColorStop(0, "rgb(11 9 13 / 0)");
-  edge.addColorStop(1, "rgb(11 9 13 / 0.9)");
+  edge.addColorStop(1, "rgb(8 6 10 / 0.92)");
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, W, H);
   return c;
 }
 
-// ---------- all of it ----------
+// ---------- loader & disposal ----------
 
 export type HallTextures = Awaited<ReturnType<typeof loadHallTextures>>;
 
 export async function loadHallTextures() {
-  const shelves = await Promise.all([11, 22, 33, 44, 55, 66].map(bookcase));
-  const [farWallC, farWallCtx] = await svgCanvas(
-    farWallSvg(ARCH_W, ARCH_H, DOOR_TOP - ARCH_TOP, -470 - ARCH_TOP, 300, SHELF_H, [bookcaseSvg(77, 480, SHELF_H), bookcaseSvg(88, 480, SHELF_H)]),
-    1.5,
+  const [
+    bookcaseImg,
+    stoneFloorImg,
+    runnerImg,
+    roseWindowImg,
+    stoneWallImg,
+    bookCoverImg,
+  ] = await Promise.all([
+    loadImage(texUrl("bookcase.webp")),
+    loadImage(texUrl("stone-floor.webp")),
+    loadImage(texUrl("runner.webp")),
+    loadImage(texUrl("rose-window.webp")),
+    loadImage(texUrl("stone-wall.webp")),
+    loadImage(texUrl("book-cover.webp")),
+  ]);
+
+  // Paint the floating inscription (awaits Cinzel webfont) & 18-cover sanctum wall in the
+  // background so the main 3D cathedral hall mounts immediately!
+  const [placeholder] = canvas(16, 16);
+  const inscriptionTex = makeTexture(placeholder);
+  const coverWallTex = makeTexture(placeholder);
+  let disposed = false;
+  inscriptionCanvas().then((c) => {
+    if (disposed) return;
+    inscriptionTex.image = c;
+    inscriptionTex.needsUpdate = true;
+  });
+  coverWallCanvas().then((c) => {
+    if (disposed) return;
+    coverWallTex.image = c;
+    coverWallTex.needsUpdate = true;
+  });
+
+  const fallback = (color: string) => {
+    const [c, ctx] = canvas(16, 16);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 16, 16);
+    return c;
+  };
+
+  const bookcase = makeTexture(bookcaseImg ?? fallback("#2b1b12"), { wrap: true });
+  const bookcaseBump = makeTexture(bookcaseImg ? deriveBumpCanvas(bookcaseImg, 512, 1.5) : fallback("#808080"), {
+    wrap: true,
+    srgb: false,
+  });
+
+  const stoneFloor = makeTexture(stoneFloorImg ?? fallback("#231d21"), { repeatX: 4, repeatY: 11, wrap: true });
+  const stoneFloorBump = makeTexture(stoneFloorImg ? deriveBumpCanvas(stoneFloorImg, 512, 1.8) : fallback("#808080"), {
+    repeatX: 4,
+    repeatY: 11,
+    wrap: true,
+    srgb: false,
+  });
+
+  const runner = makeTexture(runnerImg ?? fallback("#561519"), { repeatX: 1, repeatY: 6.5, wrap: true });
+  const runnerBump = makeTexture(runnerImg ? deriveBumpCanvas(runnerImg, 384, 1.35) : fallback("#808080"), {
+    repeatX: 1,
+    repeatY: 6.5,
+    wrap: true,
+    srgb: false,
+  });
+
+  const stoneWall = makeTexture(stoneWallImg ?? fallback("#1c1518"), { repeatX: 3, repeatY: 3, wrap: true });
+  const stoneWallBump = makeTexture(stoneWallImg ? deriveBumpCanvas(stoneWallImg, 512, 1.65) : fallback("#808080"), {
+    repeatX: 3,
+    repeatY: 3,
+    wrap: true,
+    srgb: false,
+  });
+
+  const vaultStone = makeTexture(stoneWallImg ?? fallback("#181216"), { repeatX: 6, repeatY: 10, wrap: true });
+  const vaultStoneBump = makeTexture(stoneWallImg ? deriveBumpCanvas(stoneWallImg, 512, 1.6) : fallback("#808080"), {
+    repeatX: 6,
+    repeatY: 10,
+    wrap: true,
+    srgb: false,
+  });
+
+  const roseWindow = makeTexture(roseWindowImg ? roseWindowCanvas(roseWindowImg) : fallback("#f7931a"));
+  const bookCover = makeTexture(bookCoverImg ?? fallback("#7d6c5d"));
+  const bookCoverBump = makeTexture(bookCoverImg ? deriveBumpCanvas(bookCoverImg, 384, 1.7) : fallback("#808080"), {
+    srgb: false,
+  });
+
+  const pages = makeTexture(parchmentPageCanvas());
+  const roseHalo = makeTexture(
+    radialCanvas(256, [
+      [0, "rgb(255 215 130 / 0.72)"],
+      [0.32, "rgb(247 147 26 / 0.32)"],
+      [0.65, "rgb(217 110 20 / 0.08)"],
+      [1, "rgb(0 0 0 / 0)"],
+    ]),
   );
-  // Open the doorway: cut it out (keeping a little of the frame) so the room behind shows.
-  farWallCtx.save();
-  farWallCtx.scale(1.5, 1.5);
-  farWallCtx.globalCompositeOperation = "destination-out";
-  farWallCtx.translate(ARCH_W / 2, ARCH_H);
-  farWallCtx.scale(0.97, 0.985);
-  farWallCtx.translate(-ARCH_W / 2, -ARCH_H);
-  farWallCtx.fill(new Path2D(doorPath(ARCH_W, ARCH_H, DOOR_TOP - ARCH_TOP)));
-  farWallCtx.restore();
-  const [archC] = await svgCanvas(archSvg(), 1);
-  const candleBodies = await Promise.all(
-    CANDLE_HEIGHTS.flatMap((h) => [1, 2, 3].map(async (drips) => texture((await svgCanvas(candleBodySvg(h, drips), 3))[0]))),
+  const floorPool = makeTexture(
+    radialCanvas(256, [
+      [0, "rgb(255 190 95 / 0.42)"],
+      [0.45, "rgb(247 147 26 / 0.16)"],
+      [0.78, "rgb(247 147 26 / 0.03)"],
+      [1, "rgb(0 0 0 / 0)"],
+    ]),
   );
-  const [flameC] = await svgCanvas(flameSvg(), 4);
+  const candleGlow = makeTexture(
+    radialCanvas(256, [
+      [0, "rgb(255 210 128 / 0.56)"],
+      [0.24, "rgb(255 162 64 / 0.22)"],
+      [0.52, "rgb(247 128 30 / 0.06)"],
+      [0.78, "rgb(0 0 0 / 0)"],
+    ]),
+  );
+
   return {
-    shelves,
-    farWall: texture(farWallC),
-    arch: texture(archC),
-    floor: texture(floorTile(), { repeatY: BAYS.length }),
-    shaft: texture(shaftCanvas()),
-    pool: texture(radialCanvas(256, [[0, "rgb(247 147 26 / 0.3)"], [0.65, "rgb(247 147 26 / 0)"]])),
-    glow: texture(radialCanvas(256, [[0, "rgb(255 196 110 / 0.5)"], [0.22, "rgb(255 160 60 / 0.16)"], [0.45, "rgb(255 140 40 / 0.05)"], [0.68, "rgb(0 0 0 / 0)"]])),
-    flame: texture(flameC),
-    candleBodies, // index: heightIndex * 3 + (drips - 1)
-    covers: BOOK_COVERS.map((col) => texture(coverCanvas(col))),
-    pages: texture(pagesCanvas()),
-    inscription: texture(await inscriptionCanvas()),
-    coverWall: texture(await coverWallCanvas()),
+    bookcase,
+    bookcaseBump,
+    stoneFloor,
+    stoneFloorBump,
+    runner,
+    runnerBump,
+    stoneWall,
+    stoneWallBump,
+    vaultStone,
+    vaultStoneBump,
+    roseWindow,
+    roseHalo,
+    floorPool,
+    candleGlow,
+    bookCover,
+    bookCoverBump,
+    pages,
+    inscription: inscriptionTex,
+    coverWall: coverWallTex,
+    _markDisposed: () => {
+      disposed = true;
+    },
   };
 }
 
 export function disposeHallTextures(t: HallTextures) {
-  const all = [t.farWall, t.arch, t.floor, t.shaft, t.pool, t.glow, t.flame, t.pages, t.inscription, t.coverWall, ...t.shelves, ...t.candleBodies, ...t.covers];
-  all.forEach((x) => x.dispose());
+  t._markDisposed();
+  Object.values(t).forEach((v) => {
+    if (v instanceof THREE.Texture) v.dispose();
+  });
 }
-

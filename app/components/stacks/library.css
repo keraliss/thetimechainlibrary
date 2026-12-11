@@ -1,41 +1,319 @@
 /* Each book owns its perspective; shelves stay in ordinary document flow. */
 /* --gap is the space between books; each slot's plank reaches into it so the shelf stays one piece. */
-.catalog-shelves { --gap: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); padding: 20px 30px 0; column-gap: var(--gap); row-gap: 154px; }
-.catalog-stack-slot { position: relative; min-width: 0; padding-top: 12px; }
-.catalog-stack-slot::after { content: ""; position: absolute; left: calc(var(--gap) / -2); right: calc(var(--gap) / -2); bottom: -14px; height: 14px; background: var(--color-wood-light); box-shadow: 0 14px 18px #0008; }
-.catalog-stack-book { position: relative; width: calc(100% + 16px); margin-left: -8px; transform: perspective(900px) rotateY(-32deg); transform-origin: center bottom; transition: transform 250ms ease; }
-.catalog-stack-caption { position: absolute; top: calc(100% + 36px); left: -12px; width: calc(100% + 24px); padding: 10px; border: 1px solid var(--color-gold); background: var(--color-night); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 180ms ease; }
-.catalog-stack-slot:focus-within, .catalog-stack-slot.is-active { z-index: 10; }
-.catalog-stack-slot:focus-within .catalog-stack-book, .catalog-stack-slot.is-active .catalog-stack-book { transform: perspective(900px) rotateY(0deg) translateY(-14px) scale(1.08); }
-.catalog-stack-slot:focus-within .catalog-stack-caption, .catalog-stack-slot.is-active .catalog-stack-caption { opacity: 1; visibility: visible; }
-.catalog-shelves { margin-bottom: 140px; }
+.catalog-shelves {
+  --gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  padding: 20px 30px 0;
+  column-gap: var(--gap);
+  row-gap: 164px;
+  margin-bottom: 150px;
+}
+
+.catalog-stack-slot {
+  position: relative;
+  min-width: 0;
+  padding-top: 12px;
+}
+
+/* Grounded contact shadow resting directly on the oak shelf below each book */
+.catalog-stack-slot::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -2px;
+  bottom: -4px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.85) 0%, rgb(0 0 0 / 0.36) 55%, transparent 78%);
+  pointer-events: none;
+  z-index: 1;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;
+}
+
+/* Sculpted 3D-lit dark oak/walnut shelf with beveled lip, subtle brass inlay & deep wall AO */
+.catalog-stack-slot::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--gap) / -2);
+  right: calc(var(--gap) / -2);
+  bottom: -18px;
+  height: 18px;
+  background:
+    linear-gradient(
+      180deg,
+      #6a452a 0%,
+      #52321d 22%,
+      #2c190e 26%,
+      #3c2416 32%,
+      #2b190f 68%,
+      rgb(217 164 65 / 0.28) 72%,
+      #1b0f09 78%,
+      #120905 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgb(255 224 162 / 0.32),
+    inset 0 -1px 0 rgb(0 0 0 / 0.7),
+    0 3px 5px rgb(0 0 0 / 0.78),
+    0 14px 24px rgb(0 0 0 / 0.65),
+    0 28px 40px rgb(0 0 0 / 0.42);
+  pointer-events: none;
+}
+
+.catalog-stack-book {
+  position: relative;
+  z-index: 2;
+  width: calc(100% + 16px);
+  margin-left: -8px;
+  transform: perspective(950px) rotateY(-32deg);
+  transform-origin: center bottom;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Realistic cream/gilded page-block thickness along the book's outer edge */
+.catalog-stack-book::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  right: -7px;
+  width: 8px;
+  border-radius: 0 2px 2px 0;
+  background:
+    linear-gradient(180deg, rgb(0 0 0 / 0.42) 0%, transparent 10%, transparent 90%, rgb(0 0 0 / 0.5) 100%),
+    repeating-linear-gradient(
+      90deg,
+      #ede1c7 0px,
+      #ede1c7 1px,
+      #cfb992 1px,
+      #cfb992 2.5px,
+      #e2d2b2 2.5px,
+      #e2d2b2 4px
+    );
+  box-shadow:
+    inset 1px 0 2px rgb(0 0 0 / 0.45),
+    inset -1px 0 0 rgb(255 232 178 / 0.45),
+    2px 0 6px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 280ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Warm backlit candlelight halo revealed when a volume is pulled from the shelf */
+.catalog-stack-book::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at center, rgb(255 198 102 / 0.34) 0%, rgb(217 164 65 / 0.12) 48%, transparent 74%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 320ms ease;
+}
+
+/* Elevated museum-plaque caption card */
+.catalog-stack-caption {
+  position: absolute;
+  top: calc(100% + 34px);
+  left: -16px;
+  width: calc(100% + 32px);
+  padding: 12px 13px;
+  border: 1px solid rgb(217 164 65 / 0.52);
+  border-radius: 4px;
+  background: rgb(11 9 13 / 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 0 0 3px rgb(11 9 13 / 0.88),
+    inset 0 0 0 4px rgb(217 164 65 / 0.18),
+    0 18px 38px -6px rgb(0 0 0 / 0.85),
+    0 0 24px -8px rgb(217 164 65 / 0.22);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(7px);
+  transition:
+    opacity 220ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 220ms ease;
+}
+
+/* Subtle top brass notch pointing up to the lifted book */
+.catalog-stack-caption::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgb(11 9 13 / 0.96);
+  border-top: 1px solid rgb(217 164 65 / 0.58);
+  border-left: 1px solid rgb(217 164 65 / 0.58);
+}
+
+.catalog-stack-slot:focus-within,
+.catalog-stack-slot.is-active {
+  z-index: 10;
+}
+
+.catalog-stack-slot:focus-within::before,
+.catalog-stack-slot.is-active::before {
+  transform: scaleX(1.16) scaleY(0.85);
+  opacity: 0.65;
+}
+
+.catalog-stack-slot:focus-within .catalog-stack-book,
+.catalog-stack-slot.is-active .catalog-stack-book {
+  transform: perspective(950px) rotateY(0deg) translateY(-18px) scale(1.09);
+}
+
+.catalog-stack-slot:focus-within .catalog-stack-book::before,
+.catalog-stack-slot.is-active .catalog-stack-book::before {
+  opacity: 0;
+  transform: translateX(-4px);
+}
+
+.catalog-stack-slot:focus-within .catalog-stack-book::after,
+.catalog-stack-slot.is-active .catalog-stack-book::after {
+  opacity: 1;
+}
+
+.catalog-stack-slot:focus-within .catalog-stack-caption,
+.catalog-stack-slot.is-active .catalog-stack-caption {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
 @media (min-width: 640px) {
-  .catalog-shelves { --gap: 28px; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); padding-inline: 32px; }
-  .catalog-stack-book { width: calc(100% + 24px); margin-left: -12px; transform: perspective(900px) rotateY(-42deg); }
+  .catalog-shelves {
+    --gap: 28px;
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    padding-inline: 32px;
+  }
+  .catalog-stack-book {
+    width: calc(100% + 24px);
+    margin-left: -12px;
+    transform: perspective(950px) rotateY(-42deg);
+  }
+  .catalog-stack-book::before {
+    right: -9px;
+    width: 10px;
+  }
 }
+
 @media (hover: hover) {
-  .catalog-stack-slot:hover { z-index: 10; }
-  .catalog-stack-slot:hover .catalog-stack-book { transform: perspective(900px) rotateY(0deg) translateY(-14px) scale(1.08); will-change: transform; }
-  .catalog-stack-slot:hover .catalog-stack-caption { opacity: 1; visibility: visible; }
+  .catalog-stack-slot:hover {
+    z-index: 10;
+  }
+  .catalog-stack-slot:hover::before {
+    transform: scaleX(1.16) scaleY(0.85);
+    opacity: 0.65;
+  }
+  .catalog-stack-slot:hover .catalog-stack-book {
+    transform: perspective(950px) rotateY(0deg) translateY(-18px) scale(1.09);
+    will-change: transform;
+  }
+  .catalog-stack-slot:hover .catalog-stack-book::before {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  .catalog-stack-slot:hover .catalog-stack-book::after {
+    opacity: 1;
+  }
+  .catalog-stack-slot:hover .catalog-stack-caption {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .catalog-stack-slot .catalog-stack-book { transform: none; transition: none; }
-  .catalog-stack-slot:hover .catalog-stack-book, .catalog-stack-slot:focus-within .catalog-stack-book, .catalog-stack-slot.is-active .catalog-stack-book { outline: 2px solid var(--color-gold); will-change: auto; }
+  .catalog-stack-slot .catalog-stack-book,
+  .catalog-stack-slot::before,
+  .catalog-stack-book::before,
+  .catalog-stack-book::after,
+  .catalog-stack-caption {
+    transform: none;
+    transition: none;
+  }
+  .catalog-stack-book::before {
+    display: none;
+  }
+  .catalog-stack-slot:hover .catalog-stack-book,
+  .catalog-stack-slot:focus-within .catalog-stack-book,
+  .catalog-stack-slot.is-active .catalog-stack-book {
+    transform: none;
+    outline: 2px solid var(--color-gold);
+    will-change: auto;
+  }
+  .catalog-stack-slot:hover .catalog-stack-caption,
+  .catalog-stack-slot:focus-within .catalog-stack-caption,
+  .catalog-stack-slot.is-active .catalog-stack-caption {
+    transform: none;
+  }
 }
-.catalog-card { perspective: 1000px; }
-.catalog-card-inner { transform-style: preserve-3d; transition: transform 450ms ease; }
-.catalog-front, .catalog-back { backface-visibility: hidden; }
-.catalog-back { transform: rotateY(180deg); }
-.catalog-card.is-flipped .catalog-card-inner, .catalog-card:focus-visible .catalog-card-inner { transform: rotateY(180deg); }
-@media (hover: hover) { .catalog-card:hover .catalog-card-inner { transform: rotateY(180deg); } }
+
+/* ---------- Cover Grid Cards ---------- */
+
+.catalog-card {
+  perspective: 1300px;
+}
+
+.catalog-card-inner {
+  transform-style: preserve-3d;
+  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.catalog-front,
+.catalog-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.catalog-back {
+  transform: rotateY(180deg);
+}
+
+.catalog-card.is-flipped .catalog-card-inner,
+.catalog-card:focus-visible .catalog-card-inner {
+  transform: rotateY(180deg) translateY(-4px);
+}
+
+@media (hover: hover) {
+  .catalog-card:hover .catalog-card-inner {
+    transform: rotateY(180deg) translateY(-4px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .catalog-card .catalog-card-inner { transform: none !important; }
-  .catalog-front, .catalog-back { transform: none; transition: opacity 180ms; }
-  .catalog-back { opacity: 0; }
-  .catalog-card.is-flipped .catalog-back, .catalog-card:focus-visible .catalog-back { opacity: 1; }
-  .catalog-card.is-flipped .catalog-front, .catalog-card:focus-visible .catalog-front { opacity: 0; }
+  .catalog-card .catalog-card-inner {
+    transform: none !important;
+  }
+  .catalog-front,
+  .catalog-back {
+    transform: none;
+    transition: opacity 200ms ease;
+  }
+  .catalog-back {
+    opacity: 0;
+  }
+  .catalog-card.is-flipped .catalog-back,
+  .catalog-card:focus-visible .catalog-back {
+    opacity: 1;
+  }
+  .catalog-card.is-flipped .catalog-front,
+  .catalog-card:focus-visible .catalog-front {
+    opacity: 0;
+  }
 }
+
 @media (prefers-reduced-motion: reduce) and (hover: hover) {
-  .catalog-card:hover .catalog-back { opacity: 1; }
-  .catalog-card:hover .catalog-front { opacity: 0; }
+  .catalog-card:hover .catalog-back {
+    opacity: 1;
+  }
+  .catalog-card:hover .catalog-front {
+    opacity: 0;
+  }
 }

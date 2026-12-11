@@ -10,6 +10,13 @@
   --color-gold: #d9a441;
   --color-ember: #f7931a;
 
+  /* Supporting museum-grade palette */
+  --color-brass: #b07f2e;
+  --color-brass-light: #edd08c;
+  --color-mahogany: #1b110c;
+  --color-velvet: #130e17;
+  --color-ink: #120b07;
+
   --font-display: "Cinzel", Georgia, serif;
   --font-heading: "Cinzel", Georgia, serif;
   --font-body: "EB Garamond", Georgia, serif;
@@ -20,10 +27,116 @@ html {
   color: var(--color-parchment);
   font-family: var(--font-body);
   scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: rgb(217 164 65 / 0.32) var(--color-night);
+  scrollbar-width: thin;
+}
+
+::selection {
+  background: rgb(217 164 65 / 0.34);
+  color: var(--color-candle);
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-night);
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgb(217 164 65 / 0.34), rgb(176 127 46 / 0.22));
+  border: 2px solid var(--color-night);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgb(255 207 122 / 0.52), rgb(217 164 65 / 0.38));
 }
 
 .font-display {
   font-weight: 700;
+}
+
+/* ---------- Atmospheric textures & gilded finishes ---------- */
+
+/* Fine parchment/film grain: zero-jank static SVG turbulence at whisper opacity. */
+.library-grain {
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.04;
+}
+
+.text-gold-foil {
+  background: linear-gradient(180deg, #fce7b2 0%, #e0b256 48%, #ad7b29 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 10px rgb(217 164 65 / 0.22));
+}
+
+.text-engraved {
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.72), 0 1px 0 rgb(255 220 150 / 0.14);
+}
+
+.ornament-rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgb(217 164 65 / 0.5) 50%, transparent 100%);
+}
+
+.btn-gilded {
+  background: linear-gradient(180deg, #f3ce7b 0%, #d9a441 54%, #b37e28 100%);
+  color: var(--color-ink);
+  border: 1px solid rgb(255 232 175 / 0.65);
+  box-shadow:
+    inset 0 1px 0 rgb(255 248 220 / 0.65),
+    inset 0 -1px 0 rgb(95 58 14 / 0.45),
+    0 6px 20px -4px rgb(0 0 0 / 0.65),
+    0 0 22px -6px rgb(217 164 65 / 0.35);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 220ms ease;
+}
+
+.btn-gilded:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 250 230 / 0.8),
+    inset 0 -1px 0 rgb(95 58 14 / 0.45),
+    0 10px 26px -4px rgb(0 0 0 / 0.72),
+    0 0 30px -4px rgb(255 207 122 / 0.55);
+}
+
+.btn-gilded:active {
+  transform: translateY(0);
+}
+
+.btn-brass-outline {
+  background: linear-gradient(180deg, rgb(43 27 18 / 0.55) 0%, rgb(15 11 16 / 0.78) 100%);
+  color: var(--color-brass-light);
+  border: 1px solid rgb(217 164 65 / 0.52);
+  box-shadow:
+    inset 0 1px 0 rgb(255 225 160 / 0.14),
+    0 6px 18px -6px rgb(0 0 0 / 0.65);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, background 220ms ease, color 220ms ease, box-shadow 220ms ease;
+}
+
+.btn-brass-outline:hover {
+  border-color: rgb(255 207 122 / 0.85);
+  color: var(--color-candle);
+  background: linear-gradient(180deg, rgb(74 46 28 / 0.72) 0%, rgb(27 17 12 / 0.88) 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 232 175 / 0.24),
+    0 10px 24px -6px rgb(0 0 0 / 0.72),
+    0 0 22px -6px rgb(217 164 65 / 0.28);
+}
+
+.btn-brass-outline:active {
+  transform: translateY(0);
 }
 
 /* ---------- Dust motes ---------- */
@@ -43,5 +156,9 @@ html {
   html { scroll-behavior: auto; }
   .mote {
     animation: none !important;
+  }
+  .btn-gilded:hover,
+  .btn-brass-outline:hover {
+    transform: none;
   }
 }

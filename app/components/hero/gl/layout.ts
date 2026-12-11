@@ -2,7 +2,7 @@ import { mulberry32 } from "~/lib/random";
 
 // The hall's dimensions, in px at a 900px-tall viewport (the camera's field of view is set so
 // 900px at distance PERSPECTIVE fills the screen height). Same convention as the page: eye at
-// the origin, +y DOWN, +z toward the viewer. HallGL flips y for three.js.
+// the origin, +y DOWN, +z toward the viewer. HallGL flips y for three.js (+y UP).
 
 export const PERSPECTIVE = 900;
 export const FOV = (2 * Math.atan(450 / PERSPECTIVE) * 180) / Math.PI;
@@ -25,87 +25,122 @@ export const ARCH_W = HW * 2 + 200;
 export const ARCH_TOP = APEX - 80;
 export const ARCH_H = FLOOR - ARCH_TOP;
 
+// Rose window center & radius (in page coords, +y down)
+export const ROSE = { y: -475, r: 295 } as const;
+
 // How far the camera walks: to the doorway, looking at the wall of covers in the room behind.
 export const WALK_DISTANCE = -FAR + 20;
 
-// Fog: the far end of the hall sinks into the gloom.
-export const FOG_NEAR = 450;
-export const FOG_FAR = 3300;
+// Fog: atmospheric depth down the cathedral hall.
+export const FOG_NEAR = 520;
+export const FOG_FAR = 3850;
 
 // ---------- the stacks room, behind the doorway ----------
 
-// A wall of real covers on shelves, seen through the doorway and reached at the end of the
-// walk. The library page then fades in over it.
 export const DOOR_TOP = -130;
-// Sized so that from the doorway (where the walk ends, 860 away) it exactly fills the view.
-export const COVER_WALL = { z: -3480, w: 2000, h: 860, y: 40 } as const;
+export const DOOR_HALF_W = 175;
+// Sized so that from the doorway (where the walk ends, 860 away) it fills the view.
+export const COVER_WALL = { z: -3480, w: 2040, h: 900, y: 36 } as const;
 
 // ---------- the inscription ----------
 
-// A gold inscription floating just past the last arch, at eye level. Seen from
-// the entrance it's tiny; it grows straight toward you as you walk and is left behind just
-// before the doorway. Fades in by distance (fadeIn, far → near) once the title has gone, and
-// out (fadeOut) before it's close enough to blur.
-export const INSCRIPTION = { z: -2300, y: -10, width: 1000, widthSmall: 430, fadeIn: [1900, 1450], fadeOut: [420, 200] } as const;
+export const INSCRIPTION = {
+  z: -2280,
+  y: -15,
+  width: 840,
+  widthSmall: 400,
+  fadeIn: [1880, 1420],
+  fadeOut: [560, 260],
+} as const;
 
-// ---------- candles ----------
+// ---------- 3D floating candles ----------
 
-export const CANDLE_SCALE = 1.7;
-export const CANDLE_W = 28;
-export const CANDLE_TOP = 30; // within a candle's box: flame above, wax below
-export const CANDLE_HEIGHTS = [0.7, 0.85, 1, 1.15];
-export const candleBoxH = (height: number) => CANDLE_TOP + Math.round(70 * height);
+export const CANDLE_RADIUS = 8.5;
+export const CANDLE_HEIGHTS = [74, 96, 118, 142];
 
 export type CandleSpot = {
   x: number;
-  y: number; // top of the candle's box
+  y: number; // page +y down (center of candle body)
   z: number;
-  heightIndex: number;
-  drips: number;
+  height: number;
+  radius: number;
   phase: number;
   bob: number;
+  bobAmp: number;
 };
 
-// Candles hang inside the arches' profile, spread all the way down the hall, either side of
-// the aisle: hung over the middle they'd stack up in front of the rose window and the title.
-const AISLE = 240;
+// Candles float inside the vaulted arches along both sides of the nave, leaving a clean visual
+// corridor for the central rose window and hero title.
+const AISLE = 235;
 export const CANDLES: CandleSpot[] = (() => {
   const rand = mulberry32(21);
-  return Array.from({ length: 44 }, () => {
-    const x = (rand() < 0.5 ? -1 : 1) * (AISLE + rand() * (HW - 170 - AISLE));
-    const ceiling = SPRING - (SPRING - APEX) * 0.75 * (1 - (x / HW) ** 2);
+  return Array.from({ length: 48 }, (_, i) => {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side * (AISLE + rand() * (HW - 150 - AISLE));
+    const ceiling = SPRING - (SPRING - APEX) * 0.72 * (1 - (x / HW) ** 2);
+    const height = CANDLE_HEIGHTS[Math.floor(rand() * CANDLE_HEIGHTS.length)];
     return {
       x,
-      y: ceiling + 90 + rand() * (SPRING + 40 - ceiling - 90),
-      z: 380 - rand() * 2800,
-      heightIndex: Math.floor(rand() * CANDLE_HEIGHTS.length),
-      drips: Math.floor(rand() * 3) + 1,
-      phase: rand() * 10,
-      bob: 5 + rand() * 4,
+      y: ceiling + 125 + rand() * (SPRING + 50 - ceiling - 125),
+      z: 260 - rand() * 2700,
+      height,
+      radius: CANDLE_RADIUS * (0.85 + rand() * 0.32),
+      phase: rand() * Math.PI * 2,
+      bob: 4.5 + rand() * 4.5,
+      bobAmp: 7 + rand() * 7,
     };
   });
 })();
 
-// ---------- flying books ----------
+// ---------- 3D swooping flying books ----------
 
-export const BOOK_COVERS = ["#6b1f1f", "#1f3b2d", "#24305a", "#6a4414", "#43205a", "#7a2c14"];
-export const BOOK_W = 124; // open spread
-export const BOOK_H = 86;
-export const BOOK_SCALE = 1.5;
+// Jewel-toned antique leather tints multiplied over the neutral gold-tooled leather texture
+export const BOOK_TINTS = [
+  "#a82e2e", // royal oxblood
+  "#236b48", // deep emerald
+  "#2f4d94", // midnight sapphire
+  "#b5701d", // burnished amber
+  "#733696", // imperial plum
+  "#b34c24", // russet sienna
+  "#2e6b78", // antique teal
+  "#8c2f52", // burgundy wine
+];
 
-export type BookFlight = { y: number; z: number; cover: number; flap: number; bob: number; dir: 1 | -1; duration: number; offset: number };
+export const BOOK_W = 148; // open spread width (each cover is half)
+export const BOOK_H = 104; // cover height
+export const BOOK_SCALE = 1.28;
+
+export type BookFlight = {
+  centerY: number; // base altitude (page +y down, negative is high)
+  centerZ: number; // average depth along the nave
+  zAmp: number; // depth swoop amplitude
+  xAmp: number; // lateral sweep amplitude
+  yAmp: number; // vertical arc amplitude
+  tint: string;
+  flapSpeed: number; // wing-beat frequency (rad/s)
+  orbitSpeed: number; // flight loop speed (rad/s)
+  phase: number;
+  figure8: boolean; // figure-8 vs grand elliptical sweep
+  scale: number;
+};
 
 export const BOOKS: BookFlight[] = (() => {
   const rand = mulberry32(2009);
-  return Array.from({ length: 8 }, (_, i) => ({
-    y: -520 + rand() * 360,
-    z: -160 - rand() * 2300,
-    cover: i % BOOK_COVERS.length,
-    flap: 1.1 + rand() * 0.5,
-    bob: 3 + rand() * 2.5,
-    dir: i % 2 === 0 ? 1 : -1,
-    duration: 26 + rand() * 18,
-    offset: rand(),
-  }));
+  const count = 12;
+  return Array.from({ length: count }, (_, i) => {
+    const lane = i / (count - 1);
+    return {
+      centerY: -390 + rand() * 250,
+      centerZ: -380 - lane * 1950 + (rand() - 0.5) * 140,
+      zAmp: 120 + rand() * 140,
+      xAmp: 340 + rand() * 220,
+      yAmp: 50 + rand() * 65,
+      tint: BOOK_TINTS[i % BOOK_TINTS.length],
+      flapSpeed: 3.1 + rand() * 1.3,
+      orbitSpeed: (0.14 + rand() * 0.08) * (i % 2 === 0 ? 1 : -1),
+      phase: rand() * Math.PI * 2,
+      figure8: i % 3 !== 0,
+      scale: BOOK_SCALE * (0.86 + rand() * 0.34),
+    };
+  });
 })();
-export const BOOK_SPAN = HW + 260; // books fly from wall to wall, starting just out of sight
